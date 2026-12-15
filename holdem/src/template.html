@@ -241,6 +241,13 @@
   .model { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
   .model label { color: var(--muted); }
   .model select { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #1a2821; color: var(--text); font: inherit; padding: 0 12px; }
+  .stats table.bots { width: 100%; border-collapse: collapse; font: 12px var(--font-mono); }
+  .stats table.bots th { color: var(--muted); font: 600 11px var(--font-body); text-align: right; padding: 2px 4px; }
+  .stats table.bots td { text-align: right; padding: 3px 4px; border-top: 1px solid var(--line); }
+  .stats table.bots th:first-child, .stats table.bots td:first-child { text-align: left; }
+  .stats table.bots tr:last-child td { font-weight: 700; }
+  .stats table.bots td.plus { color: var(--good); }
+  .stats table.bots td.minus { color: var(--bad); }
   .stats ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
   .stats-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .stats-btns .primary { grid-column: 1 / -1; }

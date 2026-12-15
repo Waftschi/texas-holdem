@@ -69,6 +69,53 @@ export function summarizeTournaments(recs: TournamentRec[]): TournamentSummary |
   };
 }
 
+const BOT_KEY = 'holdem.bots.v1';
+
+/** Bilanz eines Bots über alle gespielten Hände (nach Name). */
+export interface BotRec {
+  hands: number;
+  potsWon: number; // Hände mit Plus
+  potsLost: number; // Hände mit Minus
+  won: number; // Summe aller Gewinne (Chips)
+  lost: number; // Summe aller Verluste (Chips)
+  best: number; // größter Pot-Gewinn
+  worst: number; // größter Verlust in einer Hand (negativ)
+}
+
+export type BotStats = Record<string, BotRec>;
+
+export function loadBotStats(): BotStats {
+  try {
+    const o = JSON.parse(localStorage.getItem(BOT_KEY) || '{}');
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Trägt das Ergebnis einer Hand ein: `net` pro Botname = erhaltene Pots minus eigener Einsatz. */
+export function addBotHand(nets: Record<string, number>): void {
+  try {
+    const all = loadBotStats();
+    for (const [name, net] of Object.entries(nets)) {
+      const r = (all[name] ??= { hands: 0, potsWon: 0, potsLost: 0, won: 0, lost: 0, best: 0, worst: 0 });
+      r.hands++;
+      if (net > 0) {
+        r.potsWon++;
+        r.won += net;
+        r.best = Math.max(r.best, net);
+      } else if (net < 0) {
+        r.potsLost++;
+        r.lost += -net;
+        r.worst = Math.min(r.worst, net);
+      }
+    }
+    localStorage.setItem(BOT_KEY, JSON.stringify(all));
+  } catch {
+    /* Speicher gesperrt oder voll: das Spiel läuft trotzdem */
+  }
+}
+
 export interface HandRec {
   mode?: 'tournament' | 'cash'; // fehlt bei älteren Datensätzen
   vpip: number; // 1 = freiwillig Geld in den Pot (Call oder Raise preflop)
@@ -148,6 +195,7 @@ export function clearStats(): boolean {
     localStorage.removeItem(KEY);
     localStorage.removeItem(LOG_KEY);
     localStorage.removeItem(TOUR_KEY);
+    localStorage.removeItem(BOT_KEY);
     return true;
   } catch {
     return false;

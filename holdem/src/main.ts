@@ -7,7 +7,9 @@ import {
   VPIP_GRADES,
   addHand,
   addTournament,
+  addBotHand,
   clearStats,
+  loadBotStats,
   filterRecs,
   loadLog,
   loadStats,
@@ -383,6 +385,8 @@ async function run(): Promise<void> {
     pending = save;
     await g.playHand();
     pending = null;
+    // Bot-Bilanz: erhaltene Pots minus eigener Einsatz in dieser Hand (ein Rebuy zählt nicht).
+    addBotHand(Object.fromEntries(g.players.filter((p) => !p.human).map((p) => [p.name, p.won - p.total])));
     if (id !== runId) {
       save();
       return;
@@ -498,7 +502,22 @@ ${fMode === 'tournament' ? '' : `<dt>Größter Gewinn / Verlust</dt><dd>${signed
 </dl>`,
     );
   }
-  $<HTMLButtonElement>('bClear').disabled = !all && !t;
+  const bots = Object.entries(loadBotStats()).sort((a, b) => b[1].won - b[1].lost - (a[1].won - a[1].lost));
+  if (bots.length) {
+    const tot = bots.reduce((x, [, r]) => ({ w: x.w + r.potsWon, l: x.l + r.potsLost, won: x.won + r.won, lost: x.lost + r.lost }), { w: 0, l: 0, won: 0, lost: 0 });
+    const row = (n: string, w: number, l: number, won: number, lost: number, best: string) =>
+      `<tr><td>${n}</td><td>${w}/${l}</td><td class="plus">+${fmt(won)}</td><td class="minus">−${fmt(lost)}</td><td class="${won - lost >= 0 ? 'plus' : 'minus'}">${signed(won - lost)}</td><td>${best}</td></tr>`;
+    $('statsBody').insertAdjacentHTML(
+      'beforeend',
+      `<h3>Bots: Pot-Gewinne und -Verluste</h3>
+<table class="bots"><thead><tr><th>Bot</th><th>Pots +/−</th><th>Gewonnen</th><th>Verloren</th><th>Bilanz</th><th>Bester Pot</th></tr></thead><tbody>
+${bots.map(([n, r]) => row(n, r.potsWon, r.potsLost, r.won, r.lost, '+' + fmt(r.best))).join('')}
+${row('Alle Bots', tot.w, tot.l, tot.won, tot.lost, '')}
+</tbody></table>
+<p class="hint">Pro Hand: erhaltene Pots minus eigener Einsatz. „Pots +/−“ zählt Hände im Plus bzw. Minus. Gilt für Cash und Turnier zusammen.</p>`,
+    );
+  }
+  $<HTMLButtonElement>('bClear').disabled = !all && !t && !bots.length;
   $('stats').hidden = false;
 }
 const MODEL_KEY = 'holdem.model.v1';
