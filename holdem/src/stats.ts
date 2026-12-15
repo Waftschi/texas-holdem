@@ -80,6 +80,7 @@ export interface BotRec {
   lost: number; // Summe aller Verluste (Chips)
   best: number; // größter Pot-Gewinn
   worst: number; // größter Verlust in einer Hand (negativ)
+  human?: boolean; // ein Mensch, kein Bot
 }
 
 export type BotStats = Record<string, BotRec>;
@@ -94,12 +95,13 @@ export function loadBotStats(): BotStats {
 }
 
 /** Trägt das Ergebnis einer Hand ein: `net` pro Botname = erhaltene Pots minus eigener Einsatz. */
-export function addBotHand(nets: Record<string, number>): void {
+export function addBotHand(nets: Record<string, number>, human = ''): void {
   try {
     const all = loadBotStats();
     for (const [name, net] of Object.entries(nets)) {
       const r = (all[name] ??= { hands: 0, potsWon: 0, potsLost: 0, won: 0, lost: 0, best: 0, worst: 0 });
       r.hands++;
+      if (name === human) r.human = true;
       if (net > 0) {
         r.potsWon++;
         r.won += net;

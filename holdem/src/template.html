@@ -240,6 +240,7 @@
   .filters select { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #1a2821; color: var(--text); font: inherit; font-size: 14px; padding: 0 10px; }
   .model { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
   .model label { color: var(--muted); }
+  .model input { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #1a2821; color: var(--text); font: inherit; padding: 0 12px; }
   .model select { height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #1a2821; color: var(--text); font: inherit; padding: 0 12px; }
   .stats table.bots { width: 100%; border-collapse: collapse; font: 12px var(--font-mono); }
   .stats table.bots th { color: var(--muted); font: 600 11px var(--font-body); text-align: right; padding: 2px 4px; }
@@ -323,6 +324,11 @@
         </label>
       </div>
       <div id="statsBody"></div>
+      <div class="model">
+        <label for="nameInp">Dein Name</label>
+        <input id="nameInp" type="text" maxlength="20" autocomplete="off" placeholder="Spieler">
+        <p class="hint">Erscheint in der Pot-Bilanz. Gilt ab der nächsten Hand; wer den Namen ändert, startet eine neue Zeile.</p>
+      </div>
       <div class="model">
         <label for="tempoSel">Tempo</label>
         <select id="tempoSel">

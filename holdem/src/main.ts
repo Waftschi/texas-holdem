@@ -386,7 +386,7 @@ async function run(): Promise<void> {
     await g.playHand();
     pending = null;
     // Bot-Bilanz: Ergebnis der Hand (Pots minus Einsatz, ein Rebuy zählt nicht).
-    addBotHand(Object.fromEntries(g.players.filter((p) => !p.human).map((p) => [p.name, p.net])));
+    addBotHand(Object.fromEntries(g.players.map((p) => [p.human ? playerName : p.name, p.net])), playerName);
     if (id !== runId) {
       save();
       return;
@@ -504,15 +504,16 @@ ${fMode === 'tournament' ? '' : `<dt>Größter Gewinn / Verlust</dt><dd>${signed
   }
   const bots = Object.entries(loadBotStats()).sort((a, b) => b[1].won - b[1].lost - (a[1].won - a[1].lost));
   if (bots.length) {
-    const tot = bots.reduce((x, [, r]) => ({ w: x.w + r.potsWon, l: x.l + r.potsLost, won: x.won + r.won, lost: x.lost + r.lost }), { w: 0, l: 0, won: 0, lost: 0 });
-    const row = (n: string, w: number, l: number, won: number, lost: number, best: string) =>
-      `<tr><td>${n}</td><td>${w}/${l}</td><td class="plus">+${fmt(won)}</td><td class="minus">−${fmt(lost)}</td><td class="${won - lost >= 0 ? 'plus' : 'minus'}">${signed(won - lost)}</td><td>${best}</td></tr>`;
+    const tot = bots.filter(([, r]) => !r.human).reduce((x, [, r]) => ({ w: x.w + r.potsWon, l: x.l + r.potsLost, won: x.won + r.won, lost: x.lost + r.lost }), { w: 0, l: 0, won: 0, lost: 0 });
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const row = (n: string, human: boolean, w: number, l: number, won: number, lost: number, best: string) =>
+      `<tr><td>${human ? `<b>${esc(n)}</b>` : esc(n)}</td><td>${w}/${l}</td><td class="plus">+${fmt(won)}</td><td class="minus">−${fmt(lost)}</td><td class="${won - lost >= 0 ? 'plus' : 'minus'}">${signed(won - lost)}</td><td>${best}</td></tr>`;
     $('statsBody').insertAdjacentHTML(
       'beforeend',
-      `<h3>Bots: Pot-Gewinne und -Verluste</h3>
-<table class="bots"><thead><tr><th>Bot</th><th>Pots +/−</th><th>Gewonnen</th><th>Verloren</th><th>Bilanz</th><th>Bester Pot</th></tr></thead><tbody>
-${bots.map(([n, r]) => row(n, r.potsWon, r.potsLost, r.won, r.lost, '+' + fmt(r.best))).join('')}
-${row('Alle Bots', tot.w, tot.l, tot.won, tot.lost, '')}
+      `<h3>Pot-Gewinne und -Verluste: du und die Bots</h3>
+<table class="bots"><thead><tr><th>Spieler</th><th>Pots +/−</th><th>Gewonnen</th><th>Verloren</th><th>Bilanz</th><th>Bester Pot</th></tr></thead><tbody>
+${bots.map(([n, r]) => row(n, !!r.human, r.potsWon, r.potsLost, r.won, r.lost, '+' + fmt(r.best))).join('')}
+${row('Alle Bots', false, tot.w, tot.l, tot.won, tot.lost, '')}
 </tbody></table>
 <p class="hint">Pro Hand: erhaltene Pots minus eigener Einsatz. „Pots +/−“ zählt Hände im Plus bzw. Minus. Gilt für Cash und Turnier zusammen.</p>`,
     );
@@ -551,6 +552,29 @@ function initMode(): void {
 }
 initMode();
 
+// Dein Name in der Pot-Bilanz (im Spiel selbst heißt du „Du“); jeder Spieler am Gerät kann ihn ändern.
+const NAME_KEY = 'holdem.name.v1';
+let playerName = 'Spieler';
+
+function initName(): void {
+  try {
+    playerName = localStorage.getItem(NAME_KEY) || playerName;
+  } catch {
+    /* Speicher gesperrt: Standardname */
+  }
+  const inp = $<HTMLInputElement>('nameInp');
+  inp.value = playerName;
+  inp.addEventListener('change', () => {
+    playerName = inp.value.trim().slice(0, 20) || 'Spieler';
+    inp.value = playerName;
+    try {
+      localStorage.setItem(NAME_KEY, playerName);
+    } catch {
+      /* ignorieren */
+    }
+  });
+}
+
 function initTempo(): void {
   try {
     const saved = localStorage.getItem(TEMPO_KEY) || '';
@@ -569,6 +593,7 @@ function initTempo(): void {
     }
   });
 }
+initName();
 initTempo();
 
 function initSeats(): void {
