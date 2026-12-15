@@ -78,5 +78,13 @@ while (Date.now() - t0 < 90000 && (turns < 14 || hands < 2)) {
 console.log('Hände gespielt:', hands, '| Züge:', turns);
 console.log('Gespeicherte Hände:', JSON.parse(w.localStorage.getItem('holdem.stats.v1') || '[]').length);
 console.log('Sitze:', d.querySelectorAll('#opps .seat').length, '| Fehler:', errors);
+// Bot-Bilanz: gespeicherte Werte müssen Gewinne UND Verluste enthalten.
+const bots = JSON.parse(w.localStorage.getItem('holdem.bots.v1') || '{}');
+const rows = Object.values(bots);
+const lost = rows.reduce((t, r) => t + r.lost, 0);
+const wonSum = rows.reduce((t, r) => t + r.won, 0);
+console.log(`Bot-Bilanz: ${rows.length} Bots | gewonnen ${wonSum} | verloren ${lost}`);
+if (!rows.length || lost <= 0) throw new Error('Bot-Statistik zählt keine Verluste');
 w.close();
+
 process.exit(errors.length || turns < 5 ? 1 : 0);

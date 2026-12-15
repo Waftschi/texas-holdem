@@ -385,8 +385,8 @@ async function run(): Promise<void> {
     pending = save;
     await g.playHand();
     pending = null;
-    // Bot-Bilanz: erhaltene Pots minus eigener Einsatz in dieser Hand (ein Rebuy zählt nicht).
-    addBotHand(Object.fromEntries(g.players.filter((p) => !p.human).map((p) => [p.name, p.won - p.total])));
+    // Bot-Bilanz: Ergebnis der Hand (Pots minus Einsatz, ein Rebuy zählt nicht).
+    addBotHand(Object.fromEntries(g.players.filter((p) => !p.human).map((p) => [p.name, p.net])));
     if (id !== runId) {
       save();
       return;

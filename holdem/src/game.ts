@@ -42,6 +42,7 @@ export interface Player {
   handLabel: string;
   score: number;
   won: number;
+  net: number; // Ergebnis der letzten Hand: erhaltene Pots minus eigener Einsatz
   lvl: number; // wie stark der Spieler in dieser Runde gesetzt hat (0 nichts, 1 gesetzt, 2 groß)
   preRaiser: boolean; // hat preflop erhöht
   vpipDone: boolean; // in dieser Hand schon als VPIP gezählt
@@ -79,6 +80,7 @@ function mk(id: number, name: string, human: boolean, style?: Style): Player {
     handLabel: '',
     score: 0,
     won: 0,
+    net: 0,
     lvl: 0,
     preRaiser: false,
     vpipDone: false,
@@ -496,6 +498,7 @@ export class Game {
       .join('  |  ');
     for (const p of ps) {
       p.tag = p.won > 0 ? '' : p.folded ? 'Fold' : '';
+      p.net = p.won - p.total;
       p.bet = 0;
       p.total = 0;
     }
