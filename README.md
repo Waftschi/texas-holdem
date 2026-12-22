@@ -41,16 +41,18 @@ Unten in der **Statistik** stehen die Einstellungen. Sie werden im Browser gespe
 | **Tempo** | Langsam, Normal, Schnell | Faktor 1,5, 1 und 0,5 auf alle Wartezeiten (Denkpausen der Bots, Austeilen, Showdown). Gilt sofort, auch mitten im Spiel. |
 | **Tischgröße** | 6 Spieler (du + 5 Bots), 5 Spieler (du + 4 Bots), 4 Spieler | Ein Wechsel startet ein neues Spiel. |
 | **Spielmodus** | Turnier, Cash Game | Ein Wechsel startet ein neues Spiel. |
-| **Bot-Modell** | Pro Spieler, Verbessert, Klassisch | Gilt ab der nächsten Entscheidung. |
+| **Fehleranalyse** | Nach jeder Hand zeigen, Aus | Zeigt nach der Hand deine schlechten Calls und Folds mit geschätztem Verlust und verschenkte Value-Chancen (siehe Statistik). Gezählt wird immer. |
+| **Bot-Modell** | Experte, Pro Spieler, Verbessert, Klassisch | Gilt ab der nächsten Entscheidung. |
 
 ## Bot-Modelle
 
-Die Entscheidungslogik von Marta, Rico und Otto ist als Modell austauschbar. Unter **Statistik → Bot-Modell** wählst du, welches Modell sie nutzen. Die Wahl wird im Browser gespeichert und gilt ab der nächsten Entscheidung.
+Die Entscheidungslogik von Marta, Rico, Otto und Hans ist als Modell austauschbar. Unter **Statistik → Bot-Modell** wählst du, welches Modell sie nutzen. Die Wahl wird im Browser gespeichert und gilt ab der nächsten Entscheidung.
 
 | Modell | Beschreibung |
 |---|---|
+| **Experte** (Standard) | Am stärksten. Spielt Starthände nach einer simulierten Rangfolge aller 169 Klassen (`HAND_ORDER` in `poker.ts`) mit Eröffnungs-Ranges nach Position, antwortet auf Erhöhungen je nach vermuteter Range des Erhöhers (3-Bet, Call, Fold) und rechnet nach dem Flop gegen die Range jedes einzelnen Gegners (`ctx.foeRanges`). Passt sich an Calling Stations und Bluffer an. |
 | **Pro Spieler** | Verfeinert und tückisch: variable Einsatzgrößen, Slowplay, Check-Raise, Semi-Bluffs und Bluffs nach Position. Starke Hände und Bluffs sehen gleich aus. |
-| **Verbessert** (Standard) | Spielt mit wenigen Gegnern deutlich mehr Hände und schiebt bei kurzem Stack früher All-in. |
+| **Verbessert** | Spielt mit wenigen Gegnern deutlich mehr Hände und schiebt bei kurzem Stack früher All-in. |
 | **Klassisch** | Die ursprüngliche Logik: feste Starthand-Schwellen, unabhängig von der Spielerzahl. |
 
 Bruno, Luna, Ines, Vera, Fritz und Mia haben je eine eigene Strategie und bleiben vom Modell unberührt. Ein neues Modell besteht aus einer Datei in `holdem/src/models/` mit einer Funktion `(ctx, style) => Action` und einem Eintrag in `MODELS` (`holdem/src/bots.ts`). Gemeinsame Typen und Hilfsfunktionen stehen in `holdem/src/botkit.ts`.
@@ -84,6 +86,12 @@ Aus VPIP und Aggression entsteht dein Spielertyp, in je fünf Graden:
 
 Beide Grade ergeben 25 Typen mit Namen, zum Beispiel „Fels“ (straff · passiv), „Scharfschütze“ (straff · aggressiv), „Draufgänger“ (locker · aggressiv) oder „Maniac“ (sehr locker · sehr aggressiv). In der Statistik siehst du Name, Etikett und beide Grade als Punkte (●●●○○) plus einige Tipps. Unter 20 Händen zeigt die Statistik nur an, dass noch zu wenig Daten vorliegen. Der Code steht in `holdem/src/stats.ts`.
 
+**Gewinnrate mit Schwankung:** Die Statistik zeigt die Gewinnrate in BB pro 100 Hände mit 95-%-Intervall, z. B. „+100 ± 75 BB/100“, und ordnet sie ein: sicher im Plus, sicher im Minus oder noch nicht von Glück zu unterscheiden. Zum Vergleich: Gute Spieler gewinnen gegen echte Gegner an kleinen Limits etwa 5–15 BB/100.
+
+**Fehleranalyse:** Bei jeder deiner Entscheidungen wird die Gewinnchance gegen die vermutete Range der Gegner geschätzt. Ein Call mit klar zu wenig Gewinnchance (unter den Pot-Odds minus 5 Punkte) oder ein Fold mit klar genug (über den Pot-Odds plus 10 Punkte) wird mit dem geschätzten Verlust in Big Blinds notiert: Gewinnchance × Pot nach dem Call minus Preis, ohne spätere Einsätze. Außerdem zählt eine verschenkte Value-Chance, wenn du nach dem Flop mit sehr starker Hand (River ab 80 %, Flop und Turn ab 88 % gegen einen Gegner) nur checkst oder callst. Nach der Hand steht die Analyse über den Buttons (abschaltbar), in der Statistik als „Verlust durch Fehler“ in BB/100. Ältere Hände ohne diese Angaben zählen dort nicht mit.
+
+**Trainingsziele für echte Gegner:** Ab 20 Händen zeigt die Statistik fünf Ziele mit ✓ oder ✗: VPIP 18–30 %, PFR mindestens 70 % des VPIP, Aggression mindestens 1,5, höchstens 3 schlechte Calls und höchstens 3 verschenkte Value-Chancen pro 100 Hände. Gegen die Bots gewinnen auch andere Stile; diese Werte gelten gegen echte Gegner als solide. Gewinnst du vor allem durch viel Mitgehen, weist ein Tipp darauf hin.
+
 ## Bots messen
 
 `npm run bench -- <Format> <Anzahl> <Simulationen> <Modell A> <Modell B>` lässt zwei Modelle gegeneinander spielen (Bot gegen Bot, ohne Oberfläche, mit der echten Spiellogik). Die Plätze wechseln sich ab, die Charakterstile rotieren, und die Ausgabe enthält ein 95-%-Intervall (±).
@@ -93,11 +101,13 @@ Beide Grade ergeben 25 Typen mit Namen, zum Beispiel „Fels“ (straff · passi
 | `hu`, `2v2` | Turniere heads-up bzw. zwei gegen zwei | Siegquote von A |
 | `cash`, `cash4` | Cash-Sessions mit 300 Händen, heads-up bzw. zu viert | Big Blinds pro 100 Hände von A |
 
-Beispiel: `npm run bench -- cash 400 100 pro improved`. Modelle sind `pro`, `improved` und `classic`; `pro/improved` nimmt Preflop von Pro und danach Improved. Außerdem: `station` (Nachbildung eines Menschen, der viel mitgeht und selten erhöht), `pro-v1` und `improved-v1` (die Modelle vor der Anpassung an Calling Stations, eingefroren in `holdem/test/`) sowie die Charaktere mit eigener Strategie (`bruno`, `luna`, `ines`, `vera`, `fritz`, `mia`), jeweils auch als `-v1`. Ein Modell gegen sich selbst muss etwa 0 ergeben. Im Turnier entscheidet wegen der steigenden Blinds vor allem das Schieben mit kurzem Stack; Unterschiede nach dem Flop zeigt das Cash Game besser.
+Beispiel: `npm run bench -- cash 400 100 pro improved`. Modelle sind `expert`, `pro`, `improved` und `classic`; `pro/improved` nimmt Preflop von Pro und danach Improved. Außerdem: `station` (Nachbildung eines Menschen, der viel mitgeht und selten erhöht), `pro-v1` und `improved-v1` (die Modelle vor der Anpassung an Calling Stations, eingefroren in `holdem/test/`) sowie die Charaktere mit eigener Strategie (`bruno`, `luna`, `ines`, `vera`, `fritz`, `mia`), jeweils auch als `-v1`. Ein Modell gegen sich selbst muss etwa 0 ergeben. Im Turnier entscheidet wegen der steigenden Blinds vor allem das Schieben mit kurzem Stack; Unterschiede nach dem Flop zeigt das Cash Game besser.
 
 Messungen (Cash, 400 Sessions, 100 Simulationen): Pro gegen Verbessert +22 ± 9 BB/100 heads-up und +7 ± 9 zu viert, Verbessert gegen Klassisch +42 ± 7, Pro gegen Klassisch +54 ± 8. Das ist Bot gegen Bot, nicht gegen einen Menschen.
 
 Gegen `station` (Cash zu viert, 200 Sessions): Pro vorher +42 ± 10, nachher +74 ± 10 BB/100. Neues gegen altes Pro: +0 ± 10 zu viert, +17 ± 20 heads-up. Verbessert gegen `station`: +65 ± 20 vorher, +106 ± 19 nachher (40 bzw. 60 Sessions; gemessen vor einer kleinen späteren Feinjustierung). Die Charaktere gegen `station` (40 bzw. 60 Sessions, vorher → nachher): Fritz +42 → +59, Vera +40 → +53, Luna +26 → +37, Mia +11 → +25, Ines +9 → +19, Bruno +31 → +34 (unsicher, ± 27).
+
+Experte (Cash, 100–150 Sessions): gegen Pro +45 ± 14 BB/100 heads-up und +38 ± 13 zu viert, gegen Verbessert +37 ± 11, gegen Bruno +38 ± 13, gegen Vera +20 ± 4, gegen `station` +71 ± 7 (Pro: +74 ± 10). Turniere gegen Pro: 54 ± 5 % heads-up (400 Turniere), 54 ± 6 % zwei gegen zwei (300). Mit kurzem Stack (bis 12 BB) nutzt Experte die Schiebe-Logik von Pro; mit einer eigenen festen Schiebe-Range lag es im Turnier bei 46 ± 7 %.
 
 ## Architektur
 

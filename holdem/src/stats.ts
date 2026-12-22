@@ -132,6 +132,15 @@ export interface HandRec {
   win: number; // 1 = Hand mit Gewinn beendet
   net: number; // Ergebnis in Big Blinds
   chips?: number; // Ergebnis in Chips (fehlt bei älteren Datensätzen)
+  evLost?: number; // geschätzter Verlust durch schlechte Calls und Folds in Big Blinds (fehlt bei älteren Datensätzen)
+  missedValue?: number; // starke Hand nur gecheckt oder gecallt, wo ein Einsatz mehr gebracht hätte (fehlt bei älteren Datensätzen)
+}
+
+/** Ein Trainingsziel: was gemessen wird, der aktuelle Wert als Text und ob das Ziel erreicht ist. */
+export interface Goal {
+  label: string;
+  value: string;
+  ok: boolean;
 }
 
 export interface Summary {
@@ -143,6 +152,12 @@ export interface Summary {
   showdown: number;
   winRate: number;
   bbPerHand: number;
+  bb100: number; // Gewinnrate in Big Blinds pro 100 Hände
+  bb100Err: number; // halbe Breite des 95-%-Intervalls der Gewinnrate (Zufallsschwankung)
+  evLost100: number | null; // geschätzter Verlust durch Fehler in BB pro 100 Hände (null: keine Hände mit dieser Angabe)
+  missedValue: number;
+  reviewed: number; // Hände mit Fehleranalyse (ältere Datensätze haben keine)
+  goals: Goal[]; // Trainingsziele für das Spiel gegen echte Gegner
   chips: number; // Bilanz: gewonnene minus verlorene Chips
   won: number; // Anzahl Hände im Plus
   lost: number; // Anzahl Hände im Minus
@@ -213,6 +228,23 @@ export function filterRecs(recs: HandRec[], mode: string, last: number): HandRec
   return last > 0 ? byMode.slice(-last) : byMode;
 }
 
+/**
+ * Trainingsziele: Werte, die gegen echte Gegner (Live oder online, kleine Limits) als solide gelten.
+ * Gegen die Bots können auch andere Stile gewinnen; diese Ziele sollen Gewohnheiten fördern, die sich übertragen lassen.
+ */
+function goals(s: Summary): Goal[] {
+  const pct = (x: number) => `${Math.round(x * 100)} %`;
+  const per100 = (k: number) => (k / s.hands) * 100;
+  const mv = s.reviewed ? (s.missedValue / s.reviewed) * 100 : 0; // nur Hände mit Fehleranalyse zählen
+  return [
+    { label: 'Gespielte Hände (VPIP) 18–30 %', value: pct(s.vpip), ok: s.vpip >= 0.18 && s.vpip <= 0.3 },
+    { label: 'Meist erhöhen statt mitgehen: PFR mindestens 70 % des VPIP', value: s.vpip > 0 ? pct(s.pfr / s.vpip) : '–', ok: s.vpip > 0 && s.pfr / s.vpip >= 0.7 },
+    { label: 'Aggression mindestens 1,5', value: s.aggr === null ? '–' : s.aggr.toFixed(1).replace('.', ','), ok: s.aggr !== null ? s.aggr >= 1.5 : s.aggrGrade === 4 },
+    { label: 'Höchstens 3 schlechte Calls pro 100 Hände', value: per100(s.badCalls).toFixed(1).replace('.', ','), ok: per100(s.badCalls) <= 3 },
+    { label: 'Höchstens 3 verschenkte Value-Chancen pro 100 Hände', value: s.reviewed ? mv.toFixed(1).replace('.', ',') : '–', ok: s.reviewed > 0 && mv <= 3 },
+  ];
+}
+
 export function summarize(recs: HandRec[]): Summary | null {
   const n = recs.length;
   if (n === 0) return null;
@@ -228,6 +260,12 @@ export function summarize(recs: HandRec[]): Summary | null {
     showdown: sum((r) => r.sd) / n,
     winRate: sum((r) => r.win) / n,
     bbPerHand: sum((r) => r.net) / n,
+    bb100: (sum((r) => r.net) / n) * 100,
+    bb100Err: 0,
+    evLost100: null,
+    missedValue: sum((r) => r.missedValue ?? 0),
+    reviewed: recs.filter((r) => r.evLost !== undefined).length,
+    goals: [],
     // Chip-Bilanz nur aus Cash-Händen: Turnier-Chips sind kein Geld, das Turnier-Ergebnis steht in der Turnier-Bilanz.
     chips: sum((r) => (r.mode === 'tournament' ? 0 : (r.chips ?? 0))),
     won: recs.filter((r) => r.net > 0).length,
@@ -242,6 +280,14 @@ export function summarize(recs: HandRec[]): Summary | null {
     label: '',
     tips: [],
   };
+  // Gewinnrate mit Zufallsschwankung: Standardabweichung der Ergebnisse pro Hand, 95-%-Intervall.
+  if (n >= 2) {
+    const mean = s.bbPerHand;
+    const sd = Math.sqrt(recs.reduce((t, r) => t + (r.net - mean) ** 2, 0) / (n - 1));
+    s.bb100Err = ((1.96 * sd) / Math.sqrt(n)) * 100;
+  }
+  const withEv = recs.filter((r) => r.evLost !== undefined);
+  if (withEv.length) s.evLost100 = (withEv.reduce((t, r) => t + (r.evLost ?? 0), 0) / withEv.length) * 100;
   if (n < 20) {
     s.label = 'Noch zu wenig Hände';
     s.tips.push('Ab etwa 20 Händen werden die Zahlen aussagekräftig.');
@@ -261,6 +307,11 @@ export function summarize(recs: HandRec[]): Summary | null {
   if (s.foldTo !== null && s.foldTo < 0.25) s.tips.push('Du foldest selten gegen Einsätze. Gegen große Einsätze mit schwachen Händen ruhig aussteigen.');
   if (s.badCalls > n * 0.1) s.tips.push(`${s.badCalls}× hast du gecallt, obwohl die Gewinnchance klar unter den Pot-Odds lag.`);
   if (s.badFolds > n * 0.1) s.tips.push(`${s.badFolds}× hast du gefoldet, obwohl die Gewinnchance klar über den Pot-Odds lag.`);
+  // Gewinnt gegen die Bots, aber mit einem Stil, den echte Gegner bestrafen (viel mitgehen, selten erhöhen).
+  if (s.bb100 > 10 && (s.aggrGrade <= 1 || s.badCalls > n * 0.1)) {
+    s.tips.push('Du gewinnst gegen die Bots, vor allem durch viel Mitgehen. Echte Gegner bestrafen das: sie setzen gegen dich nur mit guten Händen. Für echtes Geld an den Trainingszielen arbeiten.');
+  }
+  s.goals = goals(s);
   if (s.tips.length === 0) s.tips.push('Keine auffälligen Schwächen. Weiter so.');
   return s;
 }

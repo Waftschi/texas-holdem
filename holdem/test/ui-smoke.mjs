@@ -23,12 +23,17 @@ const $ = (id) => d.getElementById(id);
 
 let turns = 0;
 let hands = 0;
+let reviews = 0; // Hände, nach denen die Fehleranalyse erschien
 const t0 = Date.now();
 while (Date.now() - t0 < 90000 && (turns < 14 || hands < 2)) {
   await sleep(200);
   if (!$('nextRow').hidden) {
     hands++;
     console.log(`Hand ${hands} fertig:`, $('msg').textContent);
+    if (!$('review').hidden) {
+      reviews++;
+      console.log('  Analyse:', $('review').textContent);
+    }
     await sleep(500); // Doppel-Tap-Schutz
     $('bNext').click();
     continue;
@@ -76,7 +81,14 @@ while (Date.now() - t0 < 90000 && (turns < 14 || hands < 2)) {
   }
 }
 console.log('Hände gespielt:', hands, '| Züge:', turns);
-console.log('Gespeicherte Hände:', JSON.parse(w.localStorage.getItem('holdem.stats.v1') || '[]').length);
+const saved = JSON.parse(w.localStorage.getItem('holdem.stats.v1') || '[]');
+console.log('Gespeicherte Hände:', saved.length, '| mit Fehleranalyse:', saved.filter((r) => r.evLost !== undefined).length, '| Analyse angezeigt:', reviews);
+if (saved.some((r) => r.evLost === undefined || r.missedValue === undefined)) throw new Error('Hand ohne Fehleranalyse gespeichert');
+// Statistik öffnen: Gewinnrate mit Schwankung muss erscheinen.
+$('bStats').click();
+const sb = $('statsBody').textContent;
+console.log('Statistik zeigt Gewinnrate:', sb.includes('BB/100'));
+if (saved.length && !sb.includes('BB/100')) throw new Error('Gewinnrate fehlt in der Statistik');
 console.log('Sitze:', d.querySelectorAll('#opps .seat').length, '| Fehler:', errors);
 // Bot-Bilanz: gespeicherte Werte müssen Gewinne UND Verluste enthalten.
 const bots = JSON.parse(w.localStorage.getItem('holdem.bots.v1') || '{}');

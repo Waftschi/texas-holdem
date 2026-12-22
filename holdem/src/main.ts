@@ -50,10 +50,21 @@ let rec: HandRec = newRec();
 let pending: (() => void) | null = null; // speichert die laufende Hand, falls sie abgebrochen wird
 
 function newRec(): HandRec {
-  return { vpip: 0, pfr: 0, bets: 0, calls: 0, faced: 0, foldedTo: 0, badCalls: 0, badFolds: 0, sd: 0, win: 0, net: 0 };
+  return { vpip: 0, pfr: 0, bets: 0, calls: 0, faced: 0, foldedTo: 0, badCalls: 0, badFolds: 0, sd: 0, win: 0, net: 0, evLost: 0, missedValue: 0 };
 }
 
-/** Hält fest, was der Mensch in dieser Hand getan hat. */
+/** Fehleranalyse der laufenden Hand: je ein Satz pro auffälliger Entscheidung, gezeigt nach dem Ende der Hand. */
+let review: string[] = [];
+let reviewOn = true;
+const STREET_NAMES = ['Preflop', 'Flop', 'Turn', 'River'];
+const pc = (x: number): string => `${Math.round(x * 100)} %`;
+const bbText = (x: number): string => x.toFixed(1).replace('.', ',');
+
+/**
+ * Hält fest, was der Mensch in dieser Hand getan hat, und bewertet die Entscheidung.
+ * Die Gewinnchance wird gegen die vermutete Range der Gegner geschätzt (wer gesetzt hat, hat meist bessere Hände).
+ * Der Erwartungswert eines Calls ist grob: Gewinnchance × Pot nach dem Call minus Preis, ohne spätere Einsätze.
+ */
 function record(c: ActCtx, a: Action): void {
   if (a.type === 'raise') {
     rec.bets++;
@@ -62,15 +73,42 @@ function record(c: ActCtx, a: Action): void {
     rec.calls++;
     if (c.street === 0) rec.vpip = 1;
   }
-  if (c.toCall <= 0) return;
-  rec.faced++;
-  if (a.type === 'fold') rec.foldedTo++;
-  if (a.type === 'raise') return;
+  if (c.toCall > 0) {
+    rec.faced++;
+    if (a.type === 'fold') rec.foldedTo++;
+  }
+  if (a.type === 'raise' && c.toCall <= 0) return;
+  const facing = c.toCall > 0;
+  // Preflop ohne offenen Einsatz (Check im Big Blind) gibt es nichts zu bewerten.
+  if (!facing && c.street === 0) return;
   const nOpp = Math.max(1, c.nOpp);
-  const eq = equity(c.hole, c.board, nOpp, 300, c.foeLevels);
-  const odds = c.toCall / (c.pot + c.toCall);
-  if (a.type === 'call' && eq < odds - 0.05) rec.badCalls++;
-  if (a.type === 'fold' && eq > odds + 0.1) rec.badFolds++;
+  const eq = equity(c.hole, c.board, nOpp, 400, c.foeLevels);
+  const eq1 = Math.pow(eq, 1 / nOpp); // Chance gegen einen einzelnen Gegner
+  const st = STREET_NAMES[c.street];
+  const bb = c.bb;
+  if (facing && a.type !== 'raise') {
+    const odds = c.toCall / (c.pot + c.toCall);
+    const ev = (eq * (c.pot + c.toCall) - c.toCall) / bb; // Call gegen Fold (Fold = 0)
+    if (a.type === 'call' && eq < odds - 0.05) {
+      rec.badCalls++;
+      rec.evLost! += -ev;
+      review.push(`${st}: Call ${fmt(c.toCall)} mit ${pc(eq)} Gewinnchance, nötig wären ${pc(odds)}. Etwa −${bbText(-ev)} BB.`);
+    }
+    if (a.type === 'fold' && eq > odds + 0.1) {
+      rec.badFolds++;
+      rec.evLost! += ev;
+      review.push(`${st}: Fold mit ${pc(eq)} Gewinnchance, nötig waren nur ${pc(odds)}. Etwa ${bbText(ev)} BB verschenkt.`);
+    }
+  }
+  // Verschenkter Value: sehr starke Hand nach dem Flop nur gecheckt oder gecallt, obwohl ein Einsatz oder Raise möglich war.
+  // Auf Flop und Turn ist eine Falle manchmal richtig, deshalb dort erst ab einer noch höheren Gewinnchance.
+  const strong = eq1 >= (c.street === 3 ? 0.8 : 0.88);
+  if (c.street > 0 && c.canRaise && strong && (a.type === 'check' || a.type === 'call')) {
+    rec.missedValue!++;
+    review.push(
+      `${st}: Mit ${pc(eq1)} Gewinnchance nur ${a.type === 'check' ? 'gecheckt' : 'gecallt'}. ${a.type === 'check' ? 'Ein Einsatz' : 'Ein Raise'} hätte vermutlich mehr gebracht.`,
+    );
+  }
 }
 
 // ---------- Bausteine ----------
@@ -170,6 +208,8 @@ function renderDock(): void {
   const bCall = $<HTMLButtonElement>('bCall');
   const bRaise = $<HTMLButtonElement>('bRaise');
 
+  const rv = $('review');
+  rv.hidden = true;
   if (g.over) {
     acts.hidden = true;
     nextRow.hidden = true;
@@ -184,6 +224,14 @@ function renderDock(): void {
     nextRow.classList.toggle('cash', g.mode === 'cash');
     $('bLeave').hidden = g.mode !== 'cash';
     status.textContent = `Hand ${g.handNo} beendet`;
+    // Fehleranalyse dieser Hand (nur wenn du entschieden hast und etwas auffiel).
+    if (reviewOn && review.length) {
+      rv.hidden = false;
+      const lost = rec.evLost ?? 0;
+      rv.innerHTML =
+        `<b>Analyse dieser Hand</b><ul>${review.map((t) => `<li>${t}</li>`).join('')}</ul>` +
+        (lost > 0.05 ? `<small>Geschätzter Verlust durch Fehler: −${bbText(lost)} BB (grob, ohne spätere Einsätze).</small>` : '');
+    }
     return;
   }
   acts.hidden = false;
@@ -366,6 +414,7 @@ async function run(): Promise<void> {
   while (!g.over && id === runId) {
     rec = newRec();
     rec.mode = g.mode;
+    review = [];
     const before = g.players[0].stack;
     const buyinsBefore = g.players[0].buyins;
     const mine = rec;
@@ -456,6 +505,14 @@ $('bNext').addEventListener('click', () => {
   nextResolve = null;
   r?.();
 });
+/** Einordnung der Gewinnrate: lässt sie sich schon vom Zufall unterscheiden? */
+function verdict(bb100: number, err: number, hands: number): string {
+  if (hands < 20) return 'Noch zu wenig Hände für eine Aussage.';
+  if (bb100 - err > 0) return 'Du liegst sicher im Plus, nicht nur durch Glück.';
+  if (bb100 + err < 0) return 'Du liegst sicher im Minus, nicht nur durch Pech.';
+  return 'Das Ergebnis lässt sich noch nicht von Glück oder Pech unterscheiden; dafür braucht es mehr Hände.';
+}
+
 function showStats(): void {
   const recs = loadStats();
   const all = summarize(recs); // alles, unabhängig vom Filter (für Vergleich und Gesamtbilanz)
@@ -482,9 +539,15 @@ ${fMode === 'tournament' ? '' : `<dt>Cash-Bilanz</dt><dd class="${s.chips >= 0 ?
 <dt>Hände im Plus / Minus</dt><dd>${s.won} / ${s.lost}</dd>
 ${fMode === 'tournament' ? '' : `<dt>Größter Gewinn / Verlust</dt><dd>${signed(s.best)} / ${signed(s.worst)}</dd>`}
 <dt>Ø pro Hand</dt><dd>${s.bbPerHand >= 0 ? '+' : ''}${s.bbPerHand.toFixed(2)} BB</dd>
+<dt>Gewinnrate</dt><dd class="${s.bb100 >= 0 ? 'plus' : 'minus'}">${s.bb100 >= 0 ? '+' : '−'}${Math.round(Math.abs(s.bb100))} <small>± ${Math.round(s.bb100Err)}</small> BB/100</dd>
+${s.evLost100 !== null ? `<dt>Verlust durch Fehler</dt><dd>${s.evLost100 > 0.05 ? '−' : ''}${bbText(s.evLost100)} BB/100</dd>` : ''}
 </dl>
 <p class="hint">BB = Big Blind, der größere Pflichteinsatz. „Ø pro Hand“ ist dein durchschnittlicher Gewinn (+) oder Verlust (−) pro Hand, gemessen in Big Blinds. So bleibt der Wert vergleichbar, auch wenn die Blinds steigen.</p>
-<ul>${s.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`
+<p class="hint">Gewinnrate: BB pro 100 Hände mit 95-%-Intervall. ${verdict(s.bb100, s.bb100Err, s.hands)} Gute Spieler gewinnen gegen echte Gegner an kleinen Limits etwa 5–15 BB/100.${s.evLost100 !== null ? ' „Verlust durch Fehler“ schätzt, was schlechte Calls und Folds gekostet haben (grob, ohne spätere Einsätze).' : ''}</p>
+<ul>${s.tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+${s.hands >= 20 ? `<h3>Trainingsziele für echte Gegner</h3>
+<ul class="goals">${s.goals.map((x) => `<li class="${x.ok ? 'ok' : 'no'}"><span>${x.ok ? '✓' : '✗'}</span> ${x.label}: <b>${x.value}</b></li>`).join('')}</ul>
+<p class="hint">Gegen die Bots gewinnen auch andere Stile. Diese Werte gelten gegen echte Gegner als solide; wer sie erreicht, übt Gewohnheiten, die sich übertragen lassen.</p>` : ''}`
     : all
       ? '<p>Keine Hände für diese Auswahl. Ältere Hände ohne Modus erscheinen nur unter „Alle“.</p>'
       : '<p>Noch keine Daten. Spiel ein paar Hände.</p>';
@@ -593,8 +656,29 @@ function initTempo(): void {
     }
   });
 }
+// Fehleranalyse nach jeder Hand: an oder aus (gezählt wird immer).
+const REVIEW_KEY = 'holdem.review.v1';
+function initReview(): void {
+  try {
+    reviewOn = localStorage.getItem(REVIEW_KEY) !== 'off';
+  } catch {
+    /* Speicher gesperrt: an */
+  }
+  const sel = $<HTMLSelectElement>('reviewSel');
+  sel.value = reviewOn ? 'on' : 'off';
+  sel.addEventListener('change', () => {
+    reviewOn = sel.value !== 'off';
+    try {
+      localStorage.setItem(REVIEW_KEY, sel.value);
+    } catch {
+      /* ignorieren */
+    }
+    renderDock();
+  });
+}
 initName();
 initTempo();
+initReview();
 
 function initSeats(): void {
   try {

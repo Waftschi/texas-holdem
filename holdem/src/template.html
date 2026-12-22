@@ -194,6 +194,10 @@
   /* Aktionsleiste */
   .dock { flex: none; display: grid; gap: 8px; padding: 10px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
   .dock-status { min-height: 18px; font-size: 12px; color: var(--muted); text-align: center; }
+  .review { font-size: 12px; line-height: 1.4; padding: 8px 10px; border-radius: 12px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
+  .review[hidden] { display: none; }
+  .review ul { margin: 4px 0; padding-left: 18px; }
+  .review small { color: var(--muted); }
   .raise { display: grid; gap: 8px; }
   .slider-row { display: grid; grid-template-columns: 38px 1fr 38px 56px auto; align-items: center; gap: 8px; }
   .slider-row input[type=range] { width: 100%; accent-color: var(--brass); margin: 0; }
@@ -233,6 +237,9 @@
   .stats dd.plus { color: var(--good); }
   .stats dd.minus { color: var(--bad); }
   .stats .hint { margin: 0; font-size: 12px; color: var(--muted); }
+  .stats ul.goals { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: 13px; }
+  .stats ul.goals li.ok span { color: var(--good); }
+  .stats ul.goals li.no span { color: var(--bad); }
   .stats .version { margin: 0; text-align: center; font: 11px var(--font-mono); color: var(--muted); }
   .stats dd small { color: var(--muted); font: 11px var(--font-body); }
   .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; color: var(--muted); font-size: 12px; }
@@ -339,6 +346,14 @@
         <p class="hint">Wie lange die Bots „nachdenken“ und wie schnell Karten kommen. Gilt sofort.</p>
       </div>
       <div class="model">
+        <label for="reviewSel">Fehleranalyse</label>
+        <select id="reviewSel">
+          <option value="on">Nach jeder Hand zeigen</option>
+          <option value="off">Aus</option>
+        </select>
+        <p class="hint">Zeigt nach der Hand schlechte Calls und Folds mit dem geschätzten Verlust in Big Blinds und verschenkte Value-Chancen. Gezählt wird immer, auch wenn die Anzeige aus ist.</p>
+      </div>
+      <div class="model">
         <label for="seatSel">Tischgröße</label>
         <select id="seatSel">
           <option value="6">6 Spieler (du + 5 Bots)</option>
@@ -396,6 +411,7 @@
         <button class="btn sm" type="button" data-p="max">All-in</button>
       </div>
     </div>
+    <div class="review" id="review" hidden aria-live="polite"></div>
     <div class="acts" id="acts">
       <button class="btn fold" id="bFold" type="button">Fold</button>
       <button class="btn" id="bCall" type="button">Call</button>

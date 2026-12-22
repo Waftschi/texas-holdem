@@ -27,6 +27,10 @@ export interface ActCtx {
   /** Gedächtnis dieses Spiels über die Gegner in der Hand (Durchschnitt): freiwilliges Spielen, Preflop-Raise, Aggression, Fold nach dem Flop. */
   read?: { vpip: number; pfr: number; aggr: number; foldPost: number; hands: number };
   wasAggressor: boolean; // ich habe preflop erhöht
+  /** Je Gegner (wie foeLevels): vermutete Preflop-Range als Anteil der besten Starthände (1 = alle). */
+  foeRanges?: number[];
+  /** Je Gegner: stärkste Preflop-Aktion in dieser Hand (0 nur Blind oder Check, 1 Call, 2 Raise, 3 Re-Raise). */
+  foePre?: number[];
 }
 
 export interface Style {

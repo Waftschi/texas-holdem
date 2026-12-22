@@ -5,6 +5,7 @@ import { ActCtx, Action, BOT_ITERS, Style, adapt, clamp, clampRaise, position, p
 import { decideClassic } from './models/classic';
 import { decideImproved } from './models/improved';
 import { decidePro } from './models/pro';
+import { decideExpert } from './models/expert';
 
 export type { Action, ActCtx, Style } from './botkit';
 export { BOT_ITERS } from './botkit';
@@ -217,6 +218,12 @@ export interface Model {
 
 export const MODELS: Model[] = [
   {
+    id: 'expert',
+    name: 'Experte',
+    desc: 'Am stärksten: spielt Starthände nach Ranges und Position, liest die Range jedes Gegners aus seinen Aktionen und rechnet danach. Passt sich an Calling Stations und Bluffer an.',
+    decide: decideExpert,
+  },
+  {
     id: 'pro',
     name: 'Pro Spieler',
     desc: 'Verfeinert und tückisch: variable Einsatzgrößen, Slowplay, Check-Raise, Semi-Bluffs und Bluffs nach Position. Starke Hände und Bluffs sehen gleich aus.',
@@ -236,7 +243,7 @@ export const MODELS: Model[] = [
   },
 ];
 
-let active: Model = MODELS.find((m) => m.id === 'improved')!;
+let active: Model = MODELS.find((m) => m.id === 'expert')!;
 
 export const getModel = (): Model => active;
 

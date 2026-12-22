@@ -45,6 +45,7 @@ export interface Player {
   net: number; // Ergebnis der letzten Hand: erhaltene Pots minus eigener Einsatz
   lvl: number; // wie stark der Spieler in dieser Runde gesetzt hat (0 nichts, 1 gesetzt, 2 groß)
   preRaiser: boolean; // hat preflop erhöht
+  pre: number; // stärkste Preflop-Aktion in dieser Hand: 0 nur Blind oder Check, 1 Call, 2 Raise, 3 Re-Raise
   vpipDone: boolean; // in dieser Hand schon als VPIP gezählt
   buyins: number; // Anzahl Buy-ins (Cash Game: nach jedem Pleitegehen +1)
   stat: Stat; // Gedächtnis: Verhalten über das ganze Spiel (beginnt bei jedem neuen Spiel leer)
@@ -83,6 +84,7 @@ function mk(id: number, name: string, human: boolean, style?: Style): Player {
     net: 0,
     lvl: 0,
     preRaiser: false,
+    pre: 0,
     vpipDone: false,
     buyins: 1,
     stat: newStat(),
@@ -178,6 +180,15 @@ export class Game {
       foldPost: avg((q) => (q.stat.postFolded + 0.35 * 5) / (q.stat.postFaced + 5)),
       hands: avg((q) => q.stat.hands),
     };
+    // Vermutete Preflop-Range je Gegner (Anteil der besten Starthände), aus seiner Preflop-Aktion in dieser Hand und seinem Spiel bisher.
+    const ranges = others.map((q) => {
+      const vpip = (q.stat.vpip + 0.3 * 8) / (q.stat.hands + 8);
+      const pfr = (q.stat.pfr + 0.15 * 8) / (q.stat.hands + 8);
+      if (q.pre === 3) return Math.min(0.2, Math.max(0.025, pfr * 0.35));
+      if (q.pre === 2) return Math.min(0.6, Math.max(0.05, pfr * 1.1));
+      if (q.pre === 1) return Math.min(0.9, Math.max(0.15, vpip));
+      return 1;
+    });
     return {
       hole: p.hole,
       board: this.board,
@@ -198,6 +209,8 @@ export class Game {
       foldRate,
       read,
       wasAggressor: p.preRaiser,
+      foeRanges: ranges,
+      foePre: others.map((q) => q.pre),
     };
   }
 
@@ -225,6 +238,7 @@ export class Game {
       }
     }
     if (a.type === 'call') p.stat.calls++;
+    if (a.type === 'call' && this.street === 'preflop') p.pre = Math.max(p.pre, 1);
     // Freiwillig Geld in den Pot (VPIP): Call mit offenem Einsatz oder Raise, einmal pro Hand.
     if (this.street === 'preflop' && !p.vpipDone && (a.type === 'raise' || (a.type === 'call' && c.toCall > 0))) {
       p.vpipDone = true;
@@ -252,6 +266,7 @@ export class Game {
       if (this.street === 'preflop') {
         if (!p.preRaiser) p.stat.pfr++;
         p.preRaiser = true;
+        p.pre = Math.max(p.pre, before > this.bb ? 3 : 2);
         p.lvl = before > this.bb ? 2 : 1;
       } else {
         p.lvl = size / Math.max(1, c.pot) >= 0.7 ? 2 : 1;
@@ -345,6 +360,7 @@ export class Game {
       p.won = 0;
       p.lvl = 0;
       p.preRaiser = false;
+      p.pre = 0;
       p.vpipDone = false;
       if (!p.out) p.stat.hands++;
     }

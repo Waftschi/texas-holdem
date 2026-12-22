@@ -155,11 +155,44 @@ function inRange(a: number, b: number, board: number[], level: number): boolean 
 }
 
 /**
+ * Die 169 Starthand-Klassen nach Stärke, beste zuerst (s = suited, o = offsuit).
+ * Einmal per Simulation berechnet: Gewinnchance gegen einen und gegen drei zufällige Gegner, heads-up etwas stärker gewichtet.
+ */
+export const HAND_ORDER =
+  'AA KK QQ JJ TT 99 AKs AQs 88 AKo AJs KQs ATs AQo 77 KJs AJo A9s KTs QJs KQo A8s ATo QTs 66 K9s KJo A7s KTo A6s JTs A9o QJo A5s A8o A4s QTo 55 Q9s K8s A3s K7s A7o K9o A2s K6s J9s A5o Q8s JTo K5s T9s A6o K8o J8s Q9o 44 A4o K4s A3o Q7s K3s Q6s J9o T8s A2o Q8o K7o 98s K2s T9o Q5s 33 K6o J7s T7s J8o K5o Q4s K4o 97s Q3s J6s 87s Q7o T8o 98o Q6o K3o Q2s J4s T6s 96s J5s J7o K2o 22 J3s 86s Q5o J2s T7o 76s 97o Q4o T5s 95s J6o Q3o T4s 85s T3s 75s 65s 87o T6o Q2o T2s J5o 96o 54s J4o 86o 94s 84s 74s 64s 76o 93s 92s J3o T5o J2o T4o 73s 75o 95o 53s 85o 83s T3o 65o 63s 82s 43s T2o 94o 62s 52s 74o 54o 72s 93o 42s 84o 64o 32s 92o 73o 53o 83o 63o 82o 43o 62o 42o 52o 72o 32o';
+
+/** Klasse einer Starthand als Zahl 0..168 (13 × 13: Paare auf der Diagonale, suited oberhalb, offsuit unterhalb). */
+export function handKey(a: number, b: number): number {
+  const h = Math.max(rankOf(a), rankOf(b));
+  const l = Math.min(rankOf(a), rankOf(b));
+  return suitOf(a) === suitOf(b) || h === l ? h * 13 + l : l * 13 + h;
+}
+
+/** Je Klasse: Anteil aller Starthände (nach Kombinationen), der besser ist, plus die halbe eigene Klasse. 0 = AA, 1 = 32o. */
+const PRE_PCT: Float64Array = (() => {
+  const R = '23456789TJQKA';
+  const pct = new Float64Array(169);
+  let done = 0;
+  for (const name of HAND_ORDER.split(' ')) {
+    const h = R.indexOf(name[0]);
+    const l = R.indexOf(name[1]);
+    const combos = h === l ? 6 : name[2] === 's' ? 4 : 12;
+    pct[h === l || name[2] === 's' ? h * 13 + l : l * 13 + h] = (done + combos / 2) / 1326;
+    done += combos;
+  }
+  return pct;
+})();
+
+/** Wie gut ist die Starthand? 0 = beste (AA), 1 = schlechteste (32o). „Top 20 %“ heißt prePct(hole) <= 0.2. */
+export const prePct = (hole: number[]): number => PRE_PCT[handKey(hole[0], hole[1])];
+
+/**
  * Monte-Carlo: teilt `iters`-mal zufällig Board und Gegnerhände aus und zählt,
  * wie oft `hole` gewinnt (Split-Pots zählen anteilig). Ergebnis 0..1.
  * `levels` (optional) schränkt die Hände einzelner Gegner auf deren Setz-Range ein.
+ * `ranges` (optional) schränkt sie zusätzlich auf ihre vermutete Preflop-Range ein: Anteil der besten Starthände (0..1, 1 = alle).
  */
-export function equity(hole: number[], board: number[], nOpp: number, iters: number, levels?: number[]): number {
+export function equity(hole: number[], board: number[], nOpp: number, iters: number, levels?: number[], ranges?: number[]): number {
   const used = new Set<number>([...hole, ...board]);
   const deck: number[] = [];
   for (let c = 0; c < 52; c++) if (!used.has(c)) deck.push(c);
@@ -176,10 +209,11 @@ export function equity(hole: number[], board: number[], nOpp: number, iters: num
     for (let o = 0; o < nOpp; o++) {
       const base = needBoard + 2 * o;
       const lv = levels?.[o] ?? 0;
-      for (let t = 0; t < 40; t++) {
+      const rg = ranges?.[o] ?? 1;
+      for (let t = 0; t < (rg < 1 ? 80 : 40); t++) {
         draw(base);
         draw(base + 1);
-        if (lv === 0 || inRange(deck[base], deck[base + 1], board, lv)) break;
+        if ((rg >= 1 || PRE_PCT[handKey(deck[base], deck[base + 1])] <= rg) && (lv === 0 || inRange(deck[base], deck[base + 1], board, lv))) break;
       }
     }
     const full = board.concat(deck.slice(0, needBoard));
