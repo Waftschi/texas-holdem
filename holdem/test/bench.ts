@@ -5,6 +5,31 @@
 // Modelle: ids aus MODELS (pro, improved, classic); "pro/improved" nimmt Preflop von Pro und danach Improved.
 import { Game, START_STACK } from '../src/game';
 import * as A from '../src/bots';
+import * as V1 from './chars-v1';
+import { decideProV1 } from './pro-v1';
+import { decideImprovedV1 } from './improved-v1';
+import { chen, equity } from '../src/poker';
+import { potRaise } from '../src/botkit';
+
+/**
+ * „station“: Nachbildung eines menschlichen Spielers, der die Bots schlägt, indem er viel mitgeht und selten erhöht.
+ * Spielt viele Hände, callt oft auch unter den Pot-Odds, setzt und erhöht nur mit starken Händen.
+ */
+function station(c: any): any {
+  const free = c.canCheck;
+  if (c.street === 0) {
+    const s = chen(c.hole);
+    if (s >= 11 && c.canRaise && Math.random() < 0.6) return potRaise(c, 1);
+    if (s >= 7 || (s >= 4.5 && c.toCall <= c.bb) || (s >= 6 && c.toCall <= 3 * c.bb)) return free ? { type: 'check' } : { type: 'call' };
+    return free ? { type: 'check' } : { type: 'fold' };
+  }
+  const eq = equity(c.hole, c.board, c.nOpp, A.BOT_ITERS.n);
+  const eq1 = Math.pow(eq, 1 / c.nOpp);
+  if (free) return c.canRaise && eq1 > 0.75 && Math.random() < 0.7 ? potRaise(c, 0.6) : { type: 'check' };
+  if (eq1 > 0.88 && c.canRaise && Math.random() < 0.5) return potRaise(c, 0.8);
+  const odds = c.toCall / (c.pot + c.toCall);
+  return eq + 0.06 > odds || eq1 > 0.6 ? { type: 'call' } : { type: 'fold' };
+}
 
 declare const process: { argv: string[] };
 if (process.argv.length < 3) {
@@ -26,6 +51,14 @@ const byId = (x: string) => {
   if (x === 'pro-nomem') {
     const pro = A.MODELS.find((y) => y.id === 'pro')!;
     return { id: x, decide: (c: any, s: any) => pro.decide({ ...c, read: undefined }, s) };
+  }
+  if (x === 'station') return { id: x, decide: station };
+  if (x === 'pro-v1') return { id: x, decide: decideProV1 };
+  if (x === 'improved-v1') return { id: x, decide: decideImprovedV1 };
+  if (x.endsWith('-v1')) {
+    // Charakter vor der Anpassung, z. B. bruno-v1.
+    const c1 = V1.EXTRA_STYLES.find((y) => y.name.toLowerCase() === x.slice(0, -3));
+    if (c1?.brain) return { id: x, decide: c1.brain };
   }
   const m = A.MODELS.find((y) => y.id === x);
   if (m) return m;

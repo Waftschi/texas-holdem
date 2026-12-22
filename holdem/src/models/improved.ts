@@ -1,6 +1,7 @@
 // Modell „Verbessert“: wie „Klassisch“, aber mit mehr Händen bei wenigen Gegnern und weiterem Push-Bereich bei kurzem Stack.
+// Nach dem Flop passt es sich über das Gedächtnis dieses Spiels an die Gegner an (adapt in botkit.ts).
 import { chen, equity } from '../poker';
-import { ActCtx, Action, BOT_ITERS, Style, clamp, clampRaise, position, potRaise } from '../botkit';
+import { ActCtx, Action, BOT_ITERS, Style, adapt, clamp, clampRaise, position, potRaise } from '../botkit';
 
 function preflop(ctx: ActCtx, st: Style): Action {
   const stackBB = (ctx.stack + ctx.bet) / ctx.bb;
@@ -54,14 +55,16 @@ function postflop(ctx: ActCtx, st: Style): Action {
   const eq1 = Math.pow(eq, 1 / ctx.nOpp); // entspricht der Chance gegen einen einzelnen Gegner
   const r = Math.random();
   const pos = position(ctx);
-  const bluff = st.bluff * clamp(ctx.foldRate / 0.35, 0.5, 2.2); // gegen Folder öfter bluffen
+  // Gedächtnis dieses Spiels: gegen Folder öfter bluffen, gegen Calling Stations kaum, dafür dünner und größer für Value setzen.
+  const a = adapt(ctx);
+  const bluff = st.bluff * a.bluff;
   const check: Action = { type: 'check' };
 
   if (ctx.toCall === 0) {
     if (!ctx.canRaise) return check;
     if (eq1 > 0.9 && ctx.street === 1 && st.agg < 0.7 && r < 0.25) return check; // Falle stellen
-    if (eq1 > 0.8) return r < 0.9 ? potRaise(ctx, 0.55 + Math.random() * 0.35) : check;
-    if (eq1 > 0.62) return r < 0.5 + st.agg * 0.4 ? potRaise(ctx, 0.35 + Math.random() * 0.25) : check;
+    if (eq1 > 0.8 - a.thin) return r < 0.9 ? potRaise(ctx, (0.55 + Math.random() * 0.35) * a.big) : check;
+    if (eq1 > 0.62 - a.thin) return r < 0.5 + st.agg * 0.4 + (a.station ? 0.2 : 0) ? potRaise(ctx, 0.35 + Math.random() * 0.25) : check;
     if (ctx.wasAggressor && ctx.street === 1 && ctx.nOpp <= 2) {
       // Continuation-Bet: wer preflop erhöht hat, setzt auf dem Flop oft nach.
       if (eq1 > 0.45 && r < 0.75) return potRaise(ctx, 0.4 + Math.random() * 0.25);
@@ -74,7 +77,7 @@ function postflop(ctx: ActCtx, st: Style): Action {
   const odds = ctx.toCall / (ctx.pot + ctx.toCall);
   const implied = ctx.street <= 2 ? 0.03 : 0; // auf Flop und Turn kommt noch Geld nach
   if (eq1 > 0.88 && ctx.canRaise && r < 0.7) return potRaise(ctx, 0.8);
-  if (eq + implied + st.loose * 0.015 > odds + 0.02) {
+  if (eq + implied + st.loose * 0.015 > odds + 0.02 - a.call) {
     if (eq1 > 0.75 && ctx.canRaise && r < st.agg * 0.4) return potRaise(ctx, 0.6);
     return { type: 'call' };
   }

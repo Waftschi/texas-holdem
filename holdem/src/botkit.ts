@@ -58,3 +58,23 @@ export function potRaise(ctx: ActCtx, frac: number): Action {
 }
 
 export const position = (ctx: ActCtx) => 1 - ctx.behind / Math.max(1, ctx.nOpp); // 0 = früh, 1 = Button
+
+/**
+ * Anpassung an die Gegner in der Hand, aus dem Gedächtnis dieses Spiels (gilt erst nach 8 Händen, vorher neutral).
+ * - bluff: Faktor für Bluffs. Gegen Calling Stations (spielen viel, folden selten) deutlich weniger, gegen Folder mehr.
+ * - thin: um so viel sinkt die Gewinnchance, ab der für Value gesetzt wird (gegen Calling Stations dünner setzen).
+ * - big: Faktor für Value-Einsatzgrößen (eine Station zahlt auch große Einsätze).
+ * - call: um so viel lockerer (negativ: strenger) wird gegen einen Einsatz mitgegangen. Wer selten setzt und plötzlich setzt
+ *   oder erhöht, hat meist etwas: dann strenger. Wer sehr viel setzt, blufft öfter: dann lockerer.
+ * - station: die Gegner rufen fast alles.
+ */
+export function adapt(ctx: ActCtx): { bluff: number; thin: number; big: number; call: number; station: boolean } {
+  const rd = ctx.read && ctx.read.hands >= 8 ? ctx.read : undefined;
+  if (!rd) return { bluff: clamp(ctx.foldRate / 0.35, 0.5, 1.6), thin: 0, big: 1, call: 0, station: false };
+  const station = rd.foldPost < 0.3 && rd.vpip > 0.4;
+  // 0 = normal, 1 = foldet kaum und spielt viele Hände (nur dann lohnt dünnes Value-Setzen)
+  const sticky = clamp((0.35 - rd.foldPost) / 0.15, 0, 1) * clamp((rd.vpip - 0.22) / 0.13, 0, 1);
+  const bluff = clamp(rd.foldPost / 0.35, 0.3, 2) * (station ? 0.35 : 1 - 0.4 * sticky);
+  const call = rd.aggr < 0.8 ? -0.05 * clamp((0.8 - rd.aggr) / 0.4, 0, 1) - 0.01 : rd.aggr > 1.6 ? 0.03 * clamp((rd.aggr - 1.6) / 1, 0, 1) + 0.01 : 0;
+  return { bluff, thin: 0.08 * sticky, big: 1 + 0.3 * sticky, call, station };
+}

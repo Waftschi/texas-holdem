@@ -57,6 +57,8 @@ Bruno, Luna, Ines, Vera, Fritz und Mia haben je eine eigene Strategie und bleibe
 
 **Gedächtnis pro Spiel:** Die Engine zählt für jeden Spieler mit, wie er in diesem Spiel spielt: freiwillig gespielte Hände (VPIP), Preflop-Raises, Bets und Calls und wie oft er nach dem Flop auf einen Einsatz foldet. Daraus entsteht für die Bots eine „Lesung“ der Gegner (`ctx.read`), die bei Normalwerten startet und nach 8 Händen gilt. „Pro Spieler“ passt sich daran an: Gegen Gegner, die fast alles callen, setzt er dünner für Value und blufft weniger. Gegen sehr aggressive geht er mit schwächeren Händen mit, gegen sehr passive nimmt er deren Einsätze ernster, und gegen Spieler, die oft folden, blufft er öfter. Das Gedächtnis beginnt bei jedem neuen Spiel leer und wird nicht gespeichert. Gemessen gewinnt Pro mit Gedächtnis gegen „Verbessert“ etwa 14 BB/100 mehr als ohne (+45 ± 8 gegen +30 ± 7). Dieser Vorteil ist nicht riesig; eine Wiederholung der Messung lohnt sich. Mit `pro-nomem` im Benchmark spielt Pro ohne Gedächtnis.
 
+**Anpassung an Calling Stations:** Die Funktion `adapt(ctx)` in `holdem/src/botkit.ts` übersetzt die Lesung in vier Stellschrauben: weniger bluffen gegen Gegner, die selten folden; dünner und größer für Value setzen gegen Gegner, die selten folden und viele Hände spielen; strenger mitgehen, wenn ein passiver Spieler setzt oder erhöht; lockerer, wenn ein sehr aggressiver setzt. „Pro Spieler“ nutzt das vor und nach dem Flop, „Verbessert“ nach dem Flop, und auch Bruno, Luna, Ines, Vera, Fritz und Mia passen ihr Spiel so an, ohne ihren Charakter zu verlieren (Ines z. B. stellt gegen Calling Stations seltener Fallen, Luna geht gegen kleine Erhöhungen mit guten Händen mit). „Klassisch“ bleibt unverändert. Anlass war die Rangliste: Ein Mensch, der viel mitgeht und selten erhöht, gewann klar gegen die Bots, die vor allem in seine Calls hineinbluffen.
+
 ## Statistik
 
 Der Button **Statistik** in der Kopfzeile zeigt eine Auswertung des eigenen Spiels. Pro beendeter Hand wird ein kleiner Datensatz im `localStorage` des Browsers gespeichert (Schlüssel `holdem.stats.v1`, die letzten 2000 Hände). Die Daten bleiben auf diesem Gerät. **Daten löschen** in der Statistik entfernt sie wieder.
@@ -91,9 +93,11 @@ Beide Grade ergeben 25 Typen mit Namen, zum Beispiel „Fels“ (straff · passi
 | `hu`, `2v2` | Turniere heads-up bzw. zwei gegen zwei | Siegquote von A |
 | `cash`, `cash4` | Cash-Sessions mit 300 Händen, heads-up bzw. zu viert | Big Blinds pro 100 Hände von A |
 
-Beispiel: `npm run bench -- cash 400 100 pro improved`. Modelle sind `pro`, `improved` und `classic`; `pro/improved` nimmt Preflop von Pro und danach Improved. Ein Modell gegen sich selbst muss etwa 0 ergeben. Im Turnier entscheidet wegen der steigenden Blinds vor allem das Schieben mit kurzem Stack; Unterschiede nach dem Flop zeigt das Cash Game besser.
+Beispiel: `npm run bench -- cash 400 100 pro improved`. Modelle sind `pro`, `improved` und `classic`; `pro/improved` nimmt Preflop von Pro und danach Improved. Außerdem: `station` (Nachbildung eines Menschen, der viel mitgeht und selten erhöht), `pro-v1` und `improved-v1` (die Modelle vor der Anpassung an Calling Stations, eingefroren in `holdem/test/`) sowie die Charaktere mit eigener Strategie (`bruno`, `luna`, `ines`, `vera`, `fritz`, `mia`), jeweils auch als `-v1`. Ein Modell gegen sich selbst muss etwa 0 ergeben. Im Turnier entscheidet wegen der steigenden Blinds vor allem das Schieben mit kurzem Stack; Unterschiede nach dem Flop zeigt das Cash Game besser.
 
 Messungen (Cash, 400 Sessions, 100 Simulationen): Pro gegen Verbessert +22 ± 9 BB/100 heads-up und +7 ± 9 zu viert, Verbessert gegen Klassisch +42 ± 7, Pro gegen Klassisch +54 ± 8. Das ist Bot gegen Bot, nicht gegen einen Menschen.
+
+Gegen `station` (Cash zu viert, 200 Sessions): Pro vorher +42 ± 10, nachher +74 ± 10 BB/100. Neues gegen altes Pro: +0 ± 10 zu viert, +17 ± 20 heads-up. Verbessert gegen `station`: +65 ± 20 vorher, +106 ± 19 nachher (40 bzw. 60 Sessions; gemessen vor einer kleinen späteren Feinjustierung). Die Charaktere gegen `station` (40 bzw. 60 Sessions, vorher → nachher): Fritz +42 → +59, Vera +40 → +53, Luna +26 → +37, Mia +11 → +25, Ines +9 → +19, Bruno +31 → +34 (unsicher, ± 27).
 
 ## Architektur
 

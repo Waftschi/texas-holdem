@@ -1,7 +1,7 @@
 // Die Bots: Spielertypen (Charaktere), Zufallsauswahl und die wählbaren Entscheidungsmodelle.
 // Marta, Rico, Otto und Hans nutzen das gewählte Modell mit eigenen Parametern; die übrigen Charaktere haben je eine eigene Strategie.
 import { chen, equity } from './poker';
-import { ActCtx, Action, BOT_ITERS, Style, clamp, clampRaise, position, potRaise } from './botkit';
+import { ActCtx, Action, BOT_ITERS, Style, adapt, clamp, clampRaise, position, potRaise } from './botkit';
 import { decideClassic } from './models/classic';
 import { decideImproved } from './models/improved';
 import { decidePro } from './models/pro';
@@ -43,16 +43,17 @@ function lag(ctx: ActCtx, st: Style): Action {
   }
 
   const eq = equity(ctx.hole, ctx.board, ctx.nOpp, BOT_ITERS.n, ctx.foeLevels);
+  const a = adapt(ctx); // gegen Calling Stations: weniger bluffen, dünner für Value setzen
   const eq1 = Math.pow(eq, 1 / ctx.nOpp);
   if (ctx.toCall === 0) {
     if (!ctx.canRaise) return check;
-    if (eq1 > 0.6) return r < 0.9 ? potRaise(ctx, 0.5 + Math.random() * 0.4) : check;
-    if (eq1 > 0.35 && r < 0.6) return potRaise(ctx, 0.5 + Math.random() * 0.3); // Semi-Bluff
-    return r < (heads ? 0.3 : 0.1) * (0.6 + pos) ? potRaise(ctx, 0.5 + Math.random() * 0.3) : check; // Bluff
+    if (eq1 > 0.6 - a.thin) return r < 0.9 ? potRaise(ctx, (0.5 + Math.random() * 0.4) * a.big) : check;
+    if (eq1 > 0.35 && r < 0.6 * Math.min(1, 0.4 + a.bluff)) return potRaise(ctx, 0.5 + Math.random() * 0.3); // Semi-Bluff
+    return r < (heads ? 0.3 : 0.1) * (0.6 + pos) * a.bluff ? potRaise(ctx, 0.5 + Math.random() * 0.3) : check; // Bluff
   }
   if (eq1 > 0.85 && ctx.canRaise && r < 0.6) return potRaise(ctx, 0.8);
-  if (eq + 0.03 > odds) return { type: 'call' };
-  if (ctx.canRaise && heads && eq > 0.3 && r < 0.12) return potRaise(ctx, 0.75); // Bluff-Raise
+  if (eq + 0.03 + a.call > odds) return { type: 'call' };
+  if (ctx.canRaise && heads && eq > 0.3 && r < 0.12 * a.bluff) return potRaise(ctx, 0.75); // Bluff-Raise
   return { type: 'fold' };
 }
 
@@ -66,14 +67,16 @@ function rock(ctx: ActCtx, st: Style): Action {
     const facing = ctx.currentBet > ctx.bb;
     if (s >= 11) return ctx.canRaise ? clampRaise(ctx, ctx.currentBet * 3) : call;
     if (s >= 8.5 && !facing) return call;
+    if (s >= 9.5 && ctx.toCall <= 3 * ctx.bb) return call; // gegen kleine Erhöhungen mit guten Händen mitgehen statt immer aufzugeben
     return fold;
   }
   const eq = equity(ctx.hole, ctx.board, ctx.nOpp, BOT_ITERS.n, ctx.foeLevels);
   const eq1 = Math.pow(eq, 1 / ctx.nOpp);
-  if (ctx.toCall === 0) return ctx.canRaise && eq1 > 0.72 && r < 0.85 ? potRaise(ctx, 0.6) : { type: 'check' };
+  const a = adapt(ctx);
+  if (ctx.toCall === 0) return ctx.canRaise && eq1 > 0.72 - a.thin && r < 0.85 ? potRaise(ctx, 0.6 * a.big) : { type: 'check' };
   const odds = ctx.toCall / (ctx.pot + ctx.toCall);
   if (eq1 > 0.92 && ctx.canRaise && r < 0.6) return potRaise(ctx, 0.8);
-  return eq > odds + 0.08 ? { type: 'call' } : { type: 'fold' };
+  return eq + a.call > odds + 0.08 ? { type: 'call' } : { type: 'fold' };
 }
 
 /** Ines, die Fallenstellerin: spielt starke Hände passiv und schlägt erst später zu (Check-Raise). */
@@ -90,15 +93,17 @@ function trapper(ctx: ActCtx, st: Style): Action {
   }
   const eq = equity(ctx.hole, ctx.board, ctx.nOpp, BOT_ITERS.n, ctx.foeLevels);
   const eq1 = Math.pow(eq, 1 / ctx.nOpp);
+  const a = adapt(ctx);
   if (ctx.toCall === 0) {
     if (!ctx.canRaise) return { type: 'check' };
-    if (eq1 > 0.8) return r < 0.7 ? { type: 'check' } : potRaise(ctx, 0.7); // Falle
-    if (eq1 > 0.55 && r < 0.4) return potRaise(ctx, 0.3);
+    // Gegen Calling Stations lohnt die Falle kaum: die zahlen auch so, also lieber selbst setzen.
+    if (eq1 > 0.8) return r < (a.station ? 0.25 : 0.7) ? { type: 'check' } : potRaise(ctx, 0.7 * a.big); // Falle
+    if (eq1 > 0.55 - a.thin && r < (a.station ? 0.7 : 0.4)) return potRaise(ctx, 0.3 * a.big);
     return { type: 'check' };
   }
   if (eq1 > 0.85 && ctx.canRaise && r < 0.8) return potRaise(ctx, 1); // Falle schnappt zu
   const odds = ctx.toCall / (ctx.pot + ctx.toCall);
-  return eq + 0.02 > odds ? { type: 'call' } : { type: 'fold' };
+  return eq + 0.02 + a.call > odds ? { type: 'call' } : { type: 'fold' };
 }
 
 /** Vera, die Rechnerin: spielt solide Starthände nach Position und entscheidet danach strikt nach Gewinnchance und Pot-Odds. */
@@ -114,14 +119,15 @@ function calc(ctx: ActCtx, st: Style): Action {
   }
   const eq = equity(ctx.hole, ctx.board, ctx.nOpp, BOT_ITERS.n, ctx.foeLevels);
   const eq1 = Math.pow(eq, 1 / ctx.nOpp);
+  const a = adapt(ctx);
   if (ctx.toCall === 0) {
-    if (ctx.canRaise && eq1 > 0.62 && r < 0.8) return potRaise(ctx, 0.6);
-    if (ctx.canRaise && ctx.wasAggressor && eq1 > 0.42 && r < 0.45) return potRaise(ctx, 0.5);
+    if (ctx.canRaise && eq1 > 0.62 - a.thin && r < 0.8) return potRaise(ctx, 0.6 * a.big);
+    if (ctx.canRaise && ctx.wasAggressor && eq1 > 0.42 && r < 0.45 * Math.min(1, a.bluff)) return potRaise(ctx, 0.5);
     return { type: 'check' };
   }
   const odds = ctx.toCall / (ctx.pot + ctx.toCall);
   if (eq1 > 0.86 && ctx.canRaise && r < 0.6) return potRaise(ctx, 0.9);
-  return eq > odds + 0.03 ? { type: 'call' } : { type: 'fold' };
+  return eq + a.call > odds + 0.03 ? { type: 'call' } : { type: 'fold' };
 }
 
 /** Fritz, der Opportunist: klaut Blinds aus später Position und setzt, wenn alle schwach wirken (Check), gibt bei Widerstand ohne Chance auf. */
@@ -140,14 +146,15 @@ function stealer(ctx: ActCtx, st: Style): Action {
   }
   const eq = equity(ctx.hole, ctx.board, ctx.nOpp, BOT_ITERS.n, ctx.foeLevels);
   const eq1 = Math.pow(eq, 1 / ctx.nOpp);
+  const a = adapt(ctx);
   if (ctx.toCall === 0) {
-    const weak = ctx.nOpp <= 2 && r < 0.5;
-    if (ctx.canRaise && (eq1 > 0.55 || weak)) return potRaise(ctx, 0.55);
+    const weak = ctx.nOpp <= 2 && r < 0.5 * Math.min(1, a.bluff);
+    if (ctx.canRaise && (eq1 > 0.55 - a.thin || weak)) return potRaise(ctx, 0.55);
     return { type: 'check' };
   }
   const odds = ctx.toCall / (ctx.pot + ctx.toCall);
   if (eq1 > 0.8 && ctx.canRaise && r < 0.5) return potRaise(ctx, 0.8);
-  return eq > odds + 0.02 ? { type: 'call' } : { type: 'fold' };
+  return eq + a.call > odds + 0.02 ? { type: 'call' } : { type: 'fold' };
 }
 
 /** Mia, die Schieberin: mit kurzem Stack nur Push-or-Fold, sonst straffes, ordentliches Spiel. */
@@ -166,9 +173,10 @@ function shover(ctx: ActCtx, st: Style): Action {
   }
   const eq = equity(ctx.hole, ctx.board, ctx.nOpp, BOT_ITERS.n, ctx.foeLevels);
   const eq1 = Math.pow(eq, 1 / ctx.nOpp);
+  const a = adapt(ctx);
   if (m < 12) return eq1 > 0.5 ? allIn : ctx.toCall === 0 ? { type: 'check' } : eq > ctx.toCall / (ctx.pot + ctx.toCall) + 0.05 ? { type: 'call' } : { type: 'fold' };
-  if (ctx.toCall === 0) return ctx.canRaise && eq1 > 0.65 && r < 0.7 ? potRaise(ctx, 0.5) : { type: 'check' };
-  return eq > ctx.toCall / (ctx.pot + ctx.toCall) + 0.05 ? { type: 'call' } : { type: 'fold' };
+  if (ctx.toCall === 0) return ctx.canRaise && eq1 > 0.65 - a.thin && r < 0.7 ? potRaise(ctx, 0.5 * a.big) : { type: 'check' };
+  return eq + a.call > ctx.toCall / (ctx.pot + ctx.toCall) + 0.05 ? { type: 'call' } : { type: 'fold' };
 }
 
 /** Weitere Spielertypen mit eigener Strategie; zusammen mit STYLES der Pool für jedes neue Spiel. */
