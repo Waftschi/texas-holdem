@@ -4,6 +4,8 @@ import { Action, ActCtx, MODELS, getModel, pickReplacement, pickStyles, setModel
 import {
   AGGR_GRADES,
   HandRec,
+  PreRec,
+  Selection,
   VPIP_GRADES,
   addHand,
   addTournament,
@@ -18,7 +20,8 @@ import {
   summarize,
   summarizeTournaments,
 } from './stats';
-import { RANKS, SUITS, SUIT_NAMES, bestHand, equity, handName, isRed, rankOf, suitOf } from './poker';
+import { RANKS, SUITS, SUIT_NAMES, bestHand, equity, handName, isRed, prePct, rankOf, suitOf } from './poker';
+import { recommendRange } from './models/expert';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const fmt = (n: number): string => n.toLocaleString('de-DE');
@@ -60,12 +63,48 @@ const STREET_NAMES = ['Preflop', 'Flop', 'Turn', 'River'];
 const pc = (x: number): string => `${Math.round(x * 100)} %`;
 const bbText = (x: number): string => x.toFixed(1).replace('.', ',');
 
+let preDone = false; // erste Preflop-Entscheidung dieser Hand schon festgehalten
+const POS_TEXT = { early: 'früher Position', middle: 'mittlerer Position', late: 'später Position', blinds: 'den Blinds' };
+
+/** Name der Starthand-Klasse, z. B. „AJo“, „98s“, „TT“. */
+function handClass(hole: number[]): string {
+  const R = '23456789TJQKA';
+  const [h, l] = [rankOf(hole[0]), rankOf(hole[1])].sort((x, y) => y - x);
+  return R[h] + R[l] + (h === l ? '' : suitOf(hole[0]) === suitOf(hole[1]) ? 's' : 'o');
+}
+
+/** Erste Preflop-Entscheidung: Starthand, Position und empfohlene Range an dieser Stelle (für die Handauswahl). */
+function recordPre(c: ActCtx, a: Action): void {
+  preDone = true;
+  const recR = recommendRange(c);
+  if (recR === null || a.type === 'check') return;
+  const pos: PreRec['pos'] = c.bet > 0 ? 'blinds' : c.behind <= 2 ? 'late' : c.behind === 3 ? 'middle' : 'early';
+  const p: PreRec = {
+    hand: handClass(c.hole),
+    pct: prePct(c.hole),
+    rec: Math.min(1, recR),
+    pos,
+    act: a.type === 'raise' ? 'raise' : a.type === 'call' ? 'call' : 'fold',
+    open: !(c.foePre ?? []).some((x) => x >= 2) && c.currentBet <= c.bb,
+  };
+  rec.pre = p;
+  const where = `${p.hand} aus ${POS_TEXT[pos]}`;
+  if (p.act !== 'fold' && p.pct > p.rec * 1.15 + 0.03) {
+    review.push(`Preflop: ${where} gespielt. Empfohlen ${p.open ? ((c.foePre ?? []).includes(1) ? 'gegen Limper (zum Erhöhen)' : 'zum Eröffnen') : 'gegen diese Erhöhung'} sind dort die besten ${pc(p.rec)}, ${p.hand} liegt bei ${pc(p.pct)}.`);
+  } else if (p.act === 'fold' && p.pct <= p.rec * 0.5) {
+    review.push(`Preflop: ${where} weggeworfen, obwohl sie zu den besten ${pc(p.pct)} gehört (empfohlen: ${pc(p.rec)}).`);
+  } else if (p.act === 'call' && p.open && c.toCall > 0 && c.bet === 0) {
+    review.push(`Preflop: ${where} nur mitgegangen (Limp). Ohne Erhöhung vor dir besser selbst erhöhen oder folden.`);
+  }
+}
+
 /**
  * Hält fest, was der Mensch in dieser Hand getan hat, und bewertet die Entscheidung.
  * Die Gewinnchance wird gegen die vermutete Range der Gegner geschätzt (wer gesetzt hat, hat meist bessere Hände).
  * Der Erwartungswert eines Calls ist grob: Gewinnchance × Pot nach dem Call minus Preis, ohne spätere Einsätze.
  */
 function record(c: ActCtx, a: Action): void {
+  if (c.street === 0 && !preDone) recordPre(c, a);
   if (a.type === 'raise') {
     rec.bets++;
     if (c.street === 0) rec.pfr = rec.vpip = 1;
@@ -415,6 +454,7 @@ async function run(): Promise<void> {
     rec = newRec();
     rec.mode = g.mode;
     review = [];
+    preDone = false;
     const before = g.players[0].stack;
     const buyinsBefore = g.players[0].buyins;
     const mine = rec;
@@ -505,6 +545,20 @@ $('bNext').addEventListener('click', () => {
   nextResolve = null;
   r?.();
 });
+/** Handauswahl in der Statistik: je Position gespielt gegenüber empfohlen, dazu die häufigsten zu locker gespielten und zu Unrecht weggeworfenen Hände. */
+function selectionHTML(sel: Selection | null): string {
+  if (!sel) return '';
+  const p = (k: number, n: number) => (n ? `${Math.round((k / n) * 100)} %` : '–');
+  const list = (xs: [string, number][]) => xs.map(([h, k]) => `${h} ×${k}`).join(', ');
+  return `<h3>Handauswahl</h3>
+<table class="bots"><thead><tr><th>Position</th><th>Hände</th><th>Gespielt</th><th>Empfohlen</th><th>Außerhalb</th></tr></thead><tbody>
+${sel.byPos.map((x) => `<tr><td>${x.pos}</td><td>${x.n}</td><td>${p(x.played, x.n)}</td><td>${p(x.rec, x.n)}</td><td class="${x.outside ? 'minus' : ''}">${x.outside}</td></tr>`).join('')}
+</tbody></table>
+${sel.loose.length ? `<p class="hint">Zu locker gespielt: ${list(sel.loose)}.</p>` : ''}
+${sel.tight.length ? `<p class="hint">Starke Hände weggeworfen: ${list(sel.tight)}.</p>` : ''}
+<p class="hint">Bewertet wird deine erste Entscheidung vor dem Flop (ohne Big Blind ohne Erhöhung und ohne kurzen Stack bis 15 BB). „Empfohlen“ ist der Anteil der Hände, den das Modell „Experte“ an diesen Stellen spielen würde: früh nur die besten 13–16 %, spät bis etwa 30–38 %, gegen eine Erhöhung je nach Range des Erhöhers. Daraus ergibt sich das VPIP-Ziel oben.</p>`;
+}
+
 /** Einordnung der Gewinnrate: lässt sie sich schon vom Zufall unterscheiden? */
 function verdict(bb100: number, err: number, hands: number): string {
   if (hands < 20) return 'Noch zu wenig Hände für eine Aussage.';
@@ -547,7 +601,8 @@ ${s.evLost100 !== null ? `<dt>Verlust durch Fehler</dt><dd>${s.evLost100 > 0.05 
 <ul>${s.tips.map((t) => `<li>${t}</li>`).join('')}</ul>
 ${s.hands >= 20 ? `<h3>Trainingsziele für echte Gegner</h3>
 <ul class="goals">${s.goals.map((x) => `<li class="${x.ok ? 'ok' : 'no'}"><span>${x.ok ? '✓' : '✗'}</span> ${x.label}: <b>${x.value}</b></li>`).join('')}</ul>
-<p class="hint">Gegen die Bots gewinnen auch andere Stile. Diese Werte gelten gegen echte Gegner als solide; wer sie erreicht, übt Gewohnheiten, die sich übertragen lassen.</p>` : ''}`
+<p class="hint">Gegen die Bots gewinnen auch andere Stile. Diese Werte gelten gegen echte Gegner als solide; wer sie erreicht, übt Gewohnheiten, die sich übertragen lassen.</p>` : ''}
+${selectionHTML(s.sel)}`
     : all
       ? '<p>Keine Hände für diese Auswahl. Ältere Hände ohne Modus erscheinen nur unter „Alle“.</p>'
       : '<p>Noch keine Daten. Spiel ein paar Hände.</p>';

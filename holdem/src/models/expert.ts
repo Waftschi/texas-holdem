@@ -21,6 +21,26 @@ function openRange(ctx: ActCtx): number {
   return [1, 0.38, 0.3, 0.21, 0.16, 0.13][Math.min(5, ctx.behind)];
 }
 
+/**
+ * Empfohlene Preflop-Range für die erste Entscheidung einer Hand, nach derselben Logik wie dieses Modell (für die Handauswahl in der Statistik).
+ * Anteil der besten Starthände, die man hier spielen sollte (ohne Erhöhung vor dir: erhöhen, sonst mitgehen oder erhöhen).
+ * null: nicht bewertbar (Big Blind ohne Erhöhung, kurzer Stack mit Push-or-Fold).
+ */
+export function recommendRange(ctx: ActCtx): number | null {
+  if (ctx.street !== 0 || ctx.canCheck) return null;
+  if ((ctx.stack + ctx.bet) / ctx.bb <= 15) return null;
+  const pre = ctx.foePre ?? [];
+  const ranges = ctx.foeRanges ?? [];
+  const maxPre = Math.max(0, ...pre);
+  const limpers = pre.filter((x) => x === 1).length;
+  if (maxPre <= 1 && ctx.currentBet <= ctx.bb) return limpers ? openRange(ctx) * 0.6 : openRange(ctx);
+  const raiserRange = Math.min(1, ...ranges.filter((_, i) => pre[i] >= 2));
+  if (maxPre >= 3) return Math.max(0.05, raiserRange * 0.9);
+  let band = raiserRange * (ctx.bet === ctx.bb ? 0.95 : position(ctx) > 0.6 ? 0.8 : 0.6);
+  if (limpers) band *= 0.8;
+  return Math.max(band, 0.04);
+}
+
 function preflop(ctx: ActCtx, st: Style): Action {
   const a = adapt(ctx);
   const pct = prePct(ctx.hole);

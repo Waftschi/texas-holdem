@@ -1,6 +1,6 @@
 // Offline-Cache: Seite und Icons werden beim ersten Besuch gespeichert.
 // Online wird immer die neueste Version geladen, offline die gespeicherte.
-const CACHE = 'holdem-1.31-2fb8e1d-mxz2b2xs'; // der Build setzt hier die Version ein (holdem/build-pwa.mjs)
+const CACHE = 'holdem-1.32-d44a4b8-mxz3iv43'; // der Build setzt hier die Version ein (holdem/build-pwa.mjs)
 const FILES = ['./', './index.html','./manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
