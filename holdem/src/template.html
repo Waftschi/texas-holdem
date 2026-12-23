@@ -60,6 +60,7 @@
 
   /* Kopfzeile */
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; }
+  .toggles { display: grid; gap: 6px; }
   .bar h1 { margin: 0; font: 400 24px/1 var(--font-display); letter-spacing: .01em; }
   .sub { margin-top: 5px; font: 500 11px var(--font-mono); color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
   .sw { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; position: relative; user-select: none; }
@@ -284,11 +285,18 @@
       <div class="sub"><span id="blinds">Blinds 10/20</span> · <span id="handno"></span></div>
     </div>
     <button class="btn sm" id="bStats" type="button">Statistik</button>
-    <label class="sw">
-      <input type="checkbox" id="eqToggle">
-      <span class="knob" aria-hidden="true"></span>
-      <span>Gewinnchance</span>
-    </label>
+    <div class="toggles">
+      <label class="sw">
+        <input type="checkbox" id="eqToggle">
+        <span class="knob" aria-hidden="true"></span>
+        <span>Gewinnchance</span>
+      </label>
+      <label class="sw" title="Fehleranalyse nach jeder Hand: schlechte Calls und Folds, Handauswahl, verschenkter Value. Gezählt wird immer.">
+        <input type="checkbox" id="reviewToggle">
+        <span class="knob" aria-hidden="true"></span>
+        <span>Hinweise</span>
+      </label>
+    </div>
   </header>
 
   <div class="tablewrap">
@@ -344,14 +352,6 @@
           <option value="fast">Schnell</option>
         </select>
         <p class="hint">Wie lange die Bots „nachdenken“ und wie schnell Karten kommen. Gilt sofort.</p>
-      </div>
-      <div class="model">
-        <label for="reviewSel">Fehleranalyse</label>
-        <select id="reviewSel">
-          <option value="on">Nach jeder Hand zeigen</option>
-          <option value="off">Aus</option>
-        </select>
-        <p class="hint">Zeigt nach der Hand schlechte Calls und Folds mit dem geschätzten Verlust in Big Blinds und verschenkte Value-Chancen. Gezählt wird immer, auch wenn die Anzeige aus ist.</p>
       </div>
       <div class="model">
         <label for="seatSel">Tischgröße</label>

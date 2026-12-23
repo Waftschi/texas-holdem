@@ -711,7 +711,7 @@ function initTempo(): void {
     }
   });
 }
-// Fehleranalyse nach jeder Hand: an oder aus (gezählt wird immer).
+// Hinweise (Fehleranalyse nach jeder Hand): Schalter in der Kopfzeile, wird gemerkt. Gezählt wird immer, auch wenn sie aus sind.
 const REVIEW_KEY = 'holdem.review.v1';
 function initReview(): void {
   try {
@@ -719,12 +719,12 @@ function initReview(): void {
   } catch {
     /* Speicher gesperrt: an */
   }
-  const sel = $<HTMLSelectElement>('reviewSel');
-  sel.value = reviewOn ? 'on' : 'off';
-  sel.addEventListener('change', () => {
-    reviewOn = sel.value !== 'off';
+  const box = $<HTMLInputElement>('reviewToggle');
+  box.checked = reviewOn;
+  box.addEventListener('change', () => {
+    reviewOn = box.checked;
     try {
-      localStorage.setItem(REVIEW_KEY, sel.value);
+      localStorage.setItem(REVIEW_KEY, reviewOn ? 'on' : 'off');
     } catch {
       /* ignorieren */
     }
